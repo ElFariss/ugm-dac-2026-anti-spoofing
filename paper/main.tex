@@ -121,7 +121,7 @@ The dataset contains six face anti-spoofing classes. The initial training set ha
 \figref{fig:cleaning_pipeline} summarizes the cleaning workflow. Each training image is embedded using DINOv3, and pairwise similarity is computed with cosine similarity:
 
 \begin{figure*}[!t]
-\centerline{\includegraphics[width=0.86\textwidth]{cleaning_diagram.png}}
+\centerline{\includegraphics[width=0.86\textwidth]{../fig/cleaning_diagram.png}}
 \caption{Data cleaning and quality-audit pipeline. DINOv3 embeddings are used to find near-duplicate candidates, manual review removes remaining redundant samples, and the cleaned set is used for model training and validation.}
 \label{fig:cleaning_pipeline}
 \end{figure*}
@@ -184,7 +184,7 @@ Anomaly handling & Review signal only \\
 The dataset presents three practical challenges. First, spoof evidence may be local to the face or global to the surrounding image. Second, several classes are visually close: \texttt{fake\_printed} and \texttt{fake\_screen} are both two-dimensional presentation media, while \texttt{fake\_mask} and \texttt{fake\_mannequin} can share object-like facial surfaces. Third, \texttt{fake\_unknown} is intentionally heterogeneous. \figref{fig:dataset_challenges} illustrates these conditions.
 
 \begin{figure}[!t]
-\centerline{\includegraphics[width=0.84\columnwidth]{dataset_challenge_examples.png}}
+\centerline{\includegraphics[width=0.84\columnwidth]{../fig/dataset_challenge_examples.png}}
 \caption{Representative dataset challenges: visually similar spoof classes, local facial artifacts, global contextual artifacts, and heterogeneous unknown attacks.}
 \label{fig:dataset_challenges}
 \end{figure}
@@ -232,7 +232,7 @@ Spoof media can introduce artifacts in color, texture, and frequency domains. Lo
 The proposed framework has three stages: dual-view preprocessing, multi-branch prediction, and probability-level fusion. As shown in \figref{fig:architecture}, each image is processed as a full image and as a face crop. The deep-learning branch produces six-class probabilities from dual-view neural models. The Rotated-ML branch produces additional probabilities from artifact-aware tabular features. The final prediction is obtained by a conservative meta-layer over model probabilities.
 
 \begin{figure*}[!t]
-\centerline{\includegraphics[width=0.88\textwidth]{diagramspoofing.jpeg}}
+\centerline{\includegraphics[width=0.88\textwidth]{../fig/diagramspoofing.jpeg}}
 \caption{Overall face anti-spoofing framework. The pipeline combines dual-view deep learning, artifact-aware Rotated-ML features, and probability-level fusion for six-class prediction.}
 \label{fig:architecture}
 \end{figure*}
@@ -698,70 +698,70 @@ This appendix provides the qualitative evidence used to inspect model behavior a
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.70\textwidth]{vith_screen_grad.png}
+\includegraphics[width=0.70\textwidth]{../fig/vith_screen_grad.png}
 \caption{Attention rollout for \vith{} on a \texttt{fake\_screen} sample.}
 \label{fig:vith_screen_grad}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.70\textwidth]{fsfm_screen_grad.png}
+\includegraphics[width=0.70\textwidth]{../fig/fsfm_screen_grad.png}
 \caption{Token-Grad-CAM for \fsfm{} on a \texttt{fake\_screen} sample.}
 \label{fig:fsfm_screen_grad}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.70\textwidth]{cnx_screen_grad.png}
+\includegraphics[width=0.70\textwidth]{../fig/cnx_screen_grad.png}
 \caption{Grad-CAM for \cnx{} on a \texttt{fake\_screen} sample.}
 \label{fig:cnx_screen_grad}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.70\textwidth]{vith_real_grad.png}
+\includegraphics[width=0.70\textwidth]{../fig/vith_real_grad.png}
 \caption{Attention rollout for \vith{} on a \texttt{realperson} sample.}
 \label{fig:vith_real_grad}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{handcrafted_feature_visualization.png}
+\includegraphics[width=0.95\textwidth]{../fig/handcrafted_feature_visualization.png}
 \caption{Handcrafted feature visualization for the artifact-aware branch, including grayscale, HSV, LBP, FFT, DCT, GLCM, high-frequency regions, and Gabor responses.}
 \label{fig:appendix_handcrafted_features}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{ablation.png}
+\includegraphics[width=0.95\textwidth]{../fig/ablation.png}
 \caption{Strict ablation study comparing full-only, crop-only, and dual-view configurations with and without TTA.}
 \label{fig:appendix_ablation}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{dinov3_cnx_cm.png}
+\includegraphics[width=0.95\textwidth]{../fig/dinov3_cnx_cm.png}
 \caption{Validation confusion matrix for \cnx.}
 \label{fig:appendix_cm_cnx}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{fsfm_cm.png}
+\includegraphics[width=0.95\textwidth]{../fig/fsfm_cm.png}
 \caption{Validation confusion matrix for \fsfm.}
 \label{fig:appendix_cm_fsfm}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{dinov3_vith_cm.png}
+\includegraphics[width=0.95\textwidth]{../fig/dinov3_vith_cm.png}
 \caption{Validation confusion matrix for \vith.}
 \label{fig:appendix_cm_vith}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{final_ensemble_cm.png}
+\includegraphics[width=0.95\textwidth]{../fig/final_ensemble_cm.png}
 \caption{Validation confusion matrix for the final ensemble.}
 \label{fig:appendix_cm_ensemble}
 \end{figure}
