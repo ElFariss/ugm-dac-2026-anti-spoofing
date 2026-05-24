@@ -1,0 +1,46 @@
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+
+# Large local inputs and template archives
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# Notebooks are kept out of the paper repository unless explicitly cleaned.
+*.ipynb
+
+# Unused local paper assets
+IEEEtran_HOWTO.pdf
+diagramarsitektur.png
+fig1.png
+cnx_manne_grad.png
+cnx_mask_grad.png
+cnx_printed_grad.png
+cnx_real_grad.png
+cnx_unknown_grad.png
+fsfm_manne_grad.png
+fsfm_mask_grad.png
+fsfm_printed_grad.png
+fsfm_real_grad.png
+fsfm_unknown_grad.png
+vith_manne_grad.png
+vith_mask_grad.png
+vith_printed_grad.png
+vith_unknown_grad.png
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*~
+*.swp

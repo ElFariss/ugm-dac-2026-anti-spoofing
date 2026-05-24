@@ -1,0 +1,853 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{dblfloatfix}
+
+\setlength{\textfloatsep}{7pt plus 1pt minus 1pt}
+\setlength{\intextsep}{6pt plus 1pt minus 1pt}
+\setlength{\floatsep}{6pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{1pt}
+\sloppy
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\newcommand{\tabref}[1]{Table~\ref{#1}}
+\newcommand{\figref}[1]{Fig.~\ref{#1}}
+\newcommand{\appref}[1]{Appendix~\ref{#1}}
+\newcommand{\apprange}[2]{Appendices~\ref{#1}--\ref{#2}}
+\newcommand{\vith}{DINOv3 ViT-H+}
+\newcommand{\cnx}{DINOv3 ConvNeXt-Large}
+\newcommand{\fsfm}{FSFM ViT-B/16}
+
+\begin{document}
+\flushbottom
+
+\title{A Hybrid Dual-View and Artifact-Aware Framework for Multi-Class Face Anti-Spoofing}
+
+\author{
+\IEEEauthorblockN{Aditya Akbar}
+\IEEEauthorblockA{
+\textit{Teknik Informatika} \\
+\textit{Universitas Brawijaya}\\
+Kota Malang, Indonesia \\
+aditya.akkbbar@gmail.com}
+\and
+\IEEEauthorblockN{Taqiyudin Miftah Adn}
+\IEEEauthorblockA{
+\textit{Teknik Komputer} \\
+\textit{Universitas Brawijaya}\\
+Kota Malang, Indonesia \\
+taqiyudinmiftah.02@gmail.com}
+\and
+\IEEEauthorblockN{Muhammad Faris El Hakim}
+\IEEEauthorblockA{
+\textit{Teknik Informatika} \\
+\textit{Universitas Brawijaya}\\
+Kota Malang, Indonesia \\
+fariselhakim898@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Face anti-spoofing is a critical component of face biometric authentication because presentation attacks can imitate a genuine user with printed photographs, display replays, masks, mannequins, or other unknown spoof media. This paper presents a hybrid framework for six-class face anti-spoofing that combines dual-view deep learning with artifact-aware machine learning. Each image is represented with a full-image view to preserve global attack context and a face-crop view to capture local facial evidence. The deep branch combines \vith, \cnx{} with RGB and FFT channels, and \fsfm. A complementary Rotated-ML branch uses color, texture, frequency, metadata, and frozen visual embeddings to model non-semantic artifacts. The training set is first audited with DINOv3 embeddings and cosine similarity to reduce near-duplicate leakage. On the validation split, \vith{} achieves the best individual macro-F1 of 0.979, followed by \cnx{} at 0.973 and \fsfm{} at 0.864. The Rotated-ML branch obtains an out-of-fold macro-F1 of 0.87519. A conservative algorithmic meta-layer using \vith{} as the base decision and correction signals from \cnx{} and Rotated-ML obtains a leaderboard public score of 0.95715 and private score of 0.97538.
+\end{abstract}
+
+\begin{IEEEkeywords}
+face anti-spoofing, presentation attack detection, dual-view learning, DINOv3, FSFM, frequency features, artifact-aware machine learning, ensemble learning
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Face recognition is widely used for identity verification, financial services, mobile authentication, and access-control systems. These systems remain vulnerable to presentation attacks, where an attacker presents a forged medium such as a printed face, replayed screen image, mask, mannequin, or another spoof object to impersonate a legitimate user. Face anti-spoofing (FAS), also known as presentation attack detection, is therefore required before trusting the output of a face-recognition pipeline \cite{yu2023fas_survey}.
+
+Multi-class FAS is more difficult than binary live-versus-spoof detection because the model must also identify the attack medium. Each spoof type can expose different cues. Printed and replay attacks may contain paper texture, display moire, reflectance, color shifts, compression artifacts, or periodic frequency patterns. Mask and mannequin attacks may show unnatural 3D shape, surface material, or facial structure. Some cues are local to the face, while others are only visible in the full image, such as a screen bezel, paper boundary, background object, or hand-held attack medium \cite{boulkenafet2016color,liu2019zero_shot}.
+
+This paper studies a six-class competition setting with the labels \texttt{fake\_mannequin}, \texttt{fake\_mask}, \texttt{fake\_printed}, \texttt{fake\_screen}, \texttt{fake\_unknown}, and \texttt{realperson}. The proposed solution is intentionally hybrid. Foundation-model backbones provide high-capacity semantic and spatial representations, while a tabular artifact branch models features that are not always captured reliably by an RGB-only neural model. The final prediction is produced through probability fusion and a conservative rule-based meta-layer.
+
+The main contributions are:
+\begin{itemize}
+    \item A dual-view FAS pipeline that uses both the full image and a detected face crop for each sample.
+    \item A multi-backbone deep-learning branch combining \vith, \cnx{} with RGB+FFT input, and \fsfm.
+    \item An artifact-aware Rotated-ML branch using handcrafted, frequency, metadata, and frozen embedding features.
+    \item A reproducible cleaning and evaluation protocol that reports validation macro-F1, ablation results, confusion matrices, and public/private leaderboard scores.
+\end{itemize}
+
+\section{Dataset and Problem Formulation}
+
+\subsection{Dataset Overview}
+
+The dataset contains six face anti-spoofing classes. The initial training set has 1,652 images and the hidden test set has 404 images. The training data is cleaned before modeling in two stages. First, DINOv3 embeddings and cosine similarity identify near-duplicate candidates; 225 images are removed from 199 duplicate groups, reducing the training set to 1,427 images. Second, a manual visual review removes 106 additional redundant samples and resolves ambiguous duplicate cases. The final experimental dataset used for training and validation contains 1,321 images. Since hidden test labels are unavailable, model selection uses a validation split and the final performance is reported through the competition leaderboard.
+
+\begin{table}[!htbp]
+\caption{Class Definitions}
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.20}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.30\columnwidth}
+>{\raggedright\arraybackslash}p{0.17\columnwidth}
+>{\raggedright\arraybackslash}p{0.45\columnwidth}@{}
+}
+\toprule
+\textbf{Label} & \textbf{Type} & \textbf{Description} \\
+\midrule
+\texttt{realperson} & Genuine & Genuine human face image. \\
+\texttt{fake\_printed} & Spoof & Attack using a printed face photograph. \\
+\texttt{fake\_screen} & Spoof & Attack using a face displayed on a screen. \\
+\texttt{fake\_mask} & Spoof & Attack using a face mask. \\
+\texttt{fake\_mannequin} & Spoof & Attack using a mannequin or face-like object. \\
+\texttt{fake\_unknown} & Spoof & Heterogeneous spoof class outside the primary attack categories. \\
+\bottomrule
+\end{tabular}
+\label{tab:class_definition}
+\end{table}
+
+\subsection{Data Cleaning and Quality Audit}
+
+\figref{fig:cleaning_pipeline} summarizes the cleaning workflow. Each training image is embedded using DINOv3, and pairwise similarity is computed with cosine similarity:
+
+\begin{figure*}[!t]
+\centerline{\includegraphics[width=0.86\textwidth]{cleaning_diagram.png}}
+\caption{Data cleaning and quality-audit pipeline. DINOv3 embeddings are used to find near-duplicate candidates, manual review removes remaining redundant samples, and the cleaned set is used for model training and validation.}
+\label{fig:cleaning_pipeline}
+\end{figure*}
+
+\begin{equation}
+\text{sim}(\mathbf{z}_i,\mathbf{z}_j)
+=
+\frac{\mathbf{z}_i^\top \mathbf{z}_j}
+{\|\mathbf{z}_i\|_2 \|\mathbf{z}_j\|_2}.
+\end{equation}
+
+A pair is treated as a near-duplicate candidate when:
+\begin{equation}
+\text{sim}(\mathbf{z}_i,\mathbf{z}_j) \geq \tau,\quad \tau = 0.97.
+\end{equation}
+
+For each class $k$, the class centroid is:
+\begin{equation}
+\mathbf{c}_k =
+\frac{1}{|D_k|}
+\sum_{i \in D_k} \mathbf{z}_i,
+\end{equation}
+where $D_k$ is the set of images in class $k$. For a duplicate group $G$, the retained image is selected as the sample closest to its class centroid:
+\begin{equation}
+i^* =
+\arg\max_{i \in G}
+\text{sim}(\mathbf{z}_i,\mathbf{c}_{y_i}).
+\end{equation}
+
+This process keeps a representative sample from each duplicate group and removes the remaining near-duplicates. The centroid audit also marks 542 potential anomalies. These anomaly candidates are not removed automatically; they are used only as review signals. The cleaning summary is shown in \tabref{tab:cleaning_summary}.
+
+\begin{table}[!htbp]
+\caption{Data Cleaning Summary}
+\begin{center}
+\footnotesize
+\begin{tabular}{lc}
+\toprule
+\textbf{Item} & \textbf{Value} \\
+\midrule
+Initial train images & 1,652 \\
+Test images & 404 \\
+Number of classes & 6 \\
+DINOv3 embedding dimension & 1024 \\
+Similarity threshold & 0.97 \\
+Duplicate groups & 199 \\
+Removed by embedding deduplication & 225 \\
+Remaining after embedding deduplication & 1,427 \\
+Removed by manual visual review & 106 \\
+Final experimental dataset & 1,321 \\
+Anomaly candidates & 542 \\
+Anomaly handling & Review signal only \\
+\bottomrule
+\end{tabular}
+\label{tab:cleaning_summary}
+\end{center}
+\end{table}
+
+\subsection{Dataset Challenges}
+
+The dataset presents three practical challenges. First, spoof evidence may be local to the face or global to the surrounding image. Second, several classes are visually close: \texttt{fake\_printed} and \texttt{fake\_screen} are both two-dimensional presentation media, while \texttt{fake\_mask} and \texttt{fake\_mannequin} can share object-like facial surfaces. Third, \texttt{fake\_unknown} is intentionally heterogeneous. \figref{fig:dataset_challenges} illustrates these conditions.
+
+\begin{figure}[!t]
+\centerline{\includegraphics[width=0.84\columnwidth]{dataset_challenge_examples.png}}
+\caption{Representative dataset challenges: visually similar spoof classes, local facial artifacts, global contextual artifacts, and heterogeneous unknown attacks.}
+\label{fig:dataset_challenges}
+\end{figure}
+
+\subsection{Problem Formulation}
+
+Given an input image $x$, the model predicts a label $y$ from:
+\begin{equation}
+\begin{aligned}
+Y = \{&
+\texttt{fake\_mannequin},\ \texttt{fake\_mask},\ \texttt{fake\_printed},\\
+&\texttt{fake\_screen},\ \texttt{fake\_unknown},\ \texttt{realperson}
+\}.
+\end{aligned}
+\end{equation}
+
+Each model produces a six-dimensional probability vector:
+\begin{equation}
+p(x) = [p_1, p_2, ..., p_6],
+\end{equation}
+and the final class is:
+\begin{equation}
+\hat{y} = \arg\max_i p_i.
+\end{equation}
+
+\FloatBarrier
+\section{Related Work}
+
+\subsection{Face Anti-Spoofing}
+
+Modern FAS research has moved from handcrafted cues toward deep representation learning, while still recognizing the value of color, texture, depth, frequency, and domain-generalization signals \cite{yu2023fas_survey}. Multi-class FAS is especially sensitive to attack-medium artifacts because each presentation medium leaves a different trace. Color texture analysis remains relevant for printed and replay attacks \cite{boulkenafet2016color}, while open-set and zero-shot FAS research highlights the need to handle unseen or heterogeneous attack categories \cite{liu2019zero_shot}.
+
+\subsection{Vision Foundation Models}
+
+Vision Transformers process images as patch sequences and use self-attention to capture long-range relationships \cite{vit}. This property is useful when spoof evidence appears outside the facial region. ConvNeXt keeps a convolutional inductive bias and remains strong for local texture and spatial structure \cite{convnext}. DINOv3 provides general-purpose self-supervised visual representations \cite{dinov3}, while FSFM is designed specifically for face-security representation learning through self-supervised objectives \cite{fsfm}. These models motivate the use of multiple backbones with complementary error patterns.
+
+\subsection{Artifact Features and Ensembles}
+
+Spoof media can introduce artifacts in color, texture, and frequency domains. Local Binary Patterns, GLCM, DCT, FFT, and Gabor filters are classical tools for representing such signals \cite{lbp,glcm,dct,cooley1965fft,gabor_texture}. Gradient boosting models such as LightGBM and CatBoost can combine these handcrafted descriptors with frozen visual embeddings in a tabular pipeline \cite{lightgbm,catboost}. Ensemble methods are useful when component models capture different parts of the decision space \cite{dietterich2000ensemble}; this work uses probability fusion and a conservative rule-based meta-layer for final refinement.
+
+\section{Proposed Method}
+
+\subsection{Architecture Overview}
+
+The proposed framework has three stages: dual-view preprocessing, multi-branch prediction, and probability-level fusion. As shown in \figref{fig:architecture}, each image is processed as a full image and as a face crop. The deep-learning branch produces six-class probabilities from dual-view neural models. The Rotated-ML branch produces additional probabilities from artifact-aware tabular features. The final prediction is obtained by a conservative meta-layer over model probabilities.
+
+\begin{figure*}[!t]
+\centerline{\includegraphics[width=0.88\textwidth]{diagramspoofing.jpeg}}
+\caption{Overall face anti-spoofing framework. The pipeline combines dual-view deep learning, artifact-aware Rotated-ML features, and probability-level fusion for six-class prediction.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Dual-View Preprocessing}
+
+The full image preserves global context, including paper boundaries, screen bezels, background objects, hands, or the full geometry of a spoof medium. The face crop captures local facial evidence. Face crops are generated with a YOLO-based detector \cite{yolo}. The detected bounding box is enlarged by a 20\% margin on each side. If no face is detected, the pipeline falls back to an 80\% center crop so that every image still has both views.
+
+The views are resized per model: 448$\times$448 for \vith, 384$\times$384 for \cnx, and 224$\times$224 for \fsfm. Preprocessed views are cached as \texttt{full} and \texttt{crop} paths to avoid repeated detection during training and inference.
+
+\subsection{Dual-View Fusion in Deep Models}
+
+For deep model $m$, the backbone $B_m$ extracts features from the full image and face crop separately:
+\begin{equation}
+\mathbf{f}^{full}_m = B_m(x^{full}), \quad
+\mathbf{f}^{crop}_m = B_m(x^{crop}).
+\end{equation}
+
+The feature vectors are concatenated before classification:
+\begin{equation}
+\mathbf{h}_m =
+[\mathbf{f}^{full}_m ; \mathbf{f}^{crop}_m].
+\end{equation}
+
+The classification head predicts six-class logits and an auxiliary real/spoof binary logit. Thus, dual-view fusion is applied at feature level rather than by averaging independent full-image and crop probabilities.
+
+\begin{table}[!htbp]
+\caption{Model Input Summary}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.27\linewidth}
+>{\raggedright\arraybackslash}p{0.18\linewidth}
+>{\raggedright\arraybackslash}p{0.20\linewidth}
+>{\raggedright\arraybackslash}p{0.25\linewidth}@{}
+}
+\toprule
+\textbf{Branch} & \textbf{Resolution} & \textbf{Input View} & \textbf{Fusion or Feature Type} \\
+\midrule
+\vith & 448$\times$448 & Full + crop & Feature concat; RGB. \\
+\cnx & 384$\times$384 & Full + crop & Feature concat; RGB+FFT six-channel input. \\
+\fsfm & 224$\times$224 & Full + crop & Feature concat; RGB. \\
+Rotated-ML & 256$\times$256 for selected descriptors & Image-level features & Handcrafted, statistical, frequency, and embedding features. \\
+\bottomrule
+\end{tabular}
+\label{tab:model_input_feature_summary}
+\end{center}
+\end{table}
+
+\subsection{Deep-Learning Branch}
+
+\subsubsection{\vith}
+\vith{} is the primary transformer backbone. DINOv3 is a large-scale self-supervised vision foundation model that learns transferable visual representations without supervised pretraining labels \cite{dinov3}. In this pipeline, \vith{} receives both views and concatenates their features before the classifier. It is adapted with LoRA and obtains the strongest individual validation score.
+
+\subsubsection{\cnx{} with RGB and FFT}
+\cnx{} complements the transformer branch with a convolutional backbone. Each view is represented with six channels: three RGB channels and three log-magnitude FFT channels computed independently for each RGB channel in the range [0,1]. This branch is intended to capture local spatial structure and presentation-media frequency artifacts, especially for printed and screen attacks.
+
+\subsubsection{\fsfm}
+\fsfm{} provides a face-security-specific representation. FSFM uses self-supervised facial representation learning and is designed to transfer across face-security tasks including face anti-spoofing \cite{fsfm}. Although its individual validation score is lower than the DINOv3 models, it adds diversity because it focuses more directly on facial regions and face-security semantics.
+
+\subsubsection{Parameter-Efficient Fine-Tuning}
+\label{subsubsec:lora_config}
+
+Low-Rank Adaptation (LoRA) fine-tunes large pretrained models by freezing base weights and injecting low-rank trainable matrices into selected linear modules \cite{lora}. LoRA is used for \vith{} and \fsfm{} with rank $r=8$, $\alpha=16$, and dropout 0.05. The implied LoRA scale is $\alpha/r=2$. \cnx{} does not use LoRA because its first layer is adapted for six-channel RGB+FFT input.
+
+\begin{table}[!htbp]
+\caption{LoRA Configuration}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.27\linewidth}
+>{\centering\arraybackslash}p{0.10\linewidth}
+>{\centering\arraybackslash}p{0.12\linewidth}
+>{\centering\arraybackslash}p{0.15\linewidth}
+>{\raggedright\arraybackslash}p{0.26\linewidth}@{}
+}
+\toprule
+\textbf{Model} & \textbf{$r$} & \textbf{$\alpha$} & \textbf{Dropout} & \textbf{Target Modules} \\
+\midrule
+\vith & 8 & 16 & 0.05 & \texttt{qkv}, \texttt{q\_proj}, \texttt{v\_proj} \\
+\fsfm & 8 & 16 & 0.05 & \texttt{qkv}, \texttt{q}, \texttt{k}, \texttt{v} \\
+\cnx & -- & -- & -- & No LoRA \\
+\bottomrule
+\end{tabular}
+\label{tab:lora_config}
+\end{center}
+\end{table}
+
+\subsubsection{Test-Time Augmentation}
+
+Inference uses three test-time augmentations (TTA): standard resize, horizontal flip, and larger resize followed by center crop. Each augmented sample keeps both the full-image and crop views. Probabilities are averaged across TTA variants before ensembling or meta-layer refinement.
+
+\subsection{Rotated-ML Artifact Branch}
+
+The Rotated-ML branch extracts non-semantic and artifact-aware features. The feature set includes file-level descriptors, available EXIF metadata, RGB and HSV statistics, grayscale statistics, LBP, Gabor responses, GLCM, FFT, DCT, EfficientNet-B0 embeddings, and ViT-Tiny embeddings. Missing EXIF values are filled with \texttt{-1}; missing numeric features are filled with 0. Categorical metadata fields are aligned between train and test before modeling.
+
+\begin{table}[!htbp]
+\caption{Rotated-ML Feature Groups}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.32\linewidth}
+>{\raggedright\arraybackslash}p{0.58\linewidth}@{}
+}
+\toprule
+\textbf{Category} & \textbf{Features} \\
+\midrule
+File-level & File size, extension, image dimensions, aspect ratio, pixel count \\
+EXIF metadata & Make, model, software, orientation, XResolution when available \\
+Color & RGB and HSV channel statistics \\
+Grayscale & Intensity statistics \\
+Local texture & Local Binary Pattern descriptors \\
+Oriented texture & Gabor filter responses \\
+Spatial texture & Gray-Level Co-occurrence Matrix descriptors \\
+Frequency & FFT and DCT descriptors \\
+Visual embeddings & Frozen EfficientNet-B0 and ViT-Tiny embeddings \\
+\bottomrule
+\end{tabular}
+\label{tab:rotated_ml_features}
+\end{center}
+\end{table}
+
+The tabular branch uses LightGBM and CatBoost with stratified out-of-fold validation \cite{lightgbm,catboost}. Their probabilities are combined by a grid search over the LightGBM weight $w \in \{0.00, 0.05, ..., 1.00\}$:
+\begin{equation}
+p_{\text{rotated}}(x)
+=
+w^* p_{\text{lgbm}}(x)
++
+(1-w^*) p_{\text{cat}}(x),
+\end{equation}
+where $w^*$ is selected by out-of-fold macro-F1. Final LightGBM and CatBoost models are retrained on the full cleaned training data before predicting the hidden test set.
+
+\subsection{Probability Fusion and Algorithmic Meta-Layer}
+
+The baseline ensemble averages probabilities from \vith, \cnx, and \fsfm. The final submission uses a conservative algorithmic meta-layer named \texttt{submission\_algorithmic\_meta.csv}. It uses \vith{} as the base decision because \vith{} has the best individual validation score, then applies correction rules using \cnx{} and Rotated-ML probabilities for ambiguous cases.
+
+The class order is:
+\begin{equation}
+\begin{aligned}
+0 &: \texttt{fake\_mannequin},\quad
+1 : \texttt{fake\_mask},\\
+2 &: \texttt{fake\_printed},\quad
+3 : \texttt{fake\_screen},\\
+4 &: \texttt{fake\_unknown},\quad
+5 : \texttt{realperson}.
+\end{aligned}
+\end{equation}
+
+The initial decision is:
+\begin{equation}
+\hat{y}^{(0)} = \arg\max_i p_{\text{vith}, i}(x).
+\end{equation}
+
+\begin{table}[!htbp]
+\caption{Conservative Meta-Layer Rules}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.10\linewidth}
+>{\raggedright\arraybackslash}p{0.52\linewidth}
+>{\raggedright\arraybackslash}p{0.26\linewidth}@{}
+}
+\toprule
+\textbf{No.} & \textbf{Condition} & \textbf{Action} \\
+\midrule
+1 &
+$\hat{y}^{(0)}=\texttt{fake\_mask}$,
+$p_{\text{vith}}(\texttt{fake\_printed})>0.18$, and
+$p_{\text{rotated}}(\texttt{fake\_mask})>0.80$
+&
+Change to \texttt{fake\_printed}. \\
+
+2 &
+$\hat{y}^{(0)}=\texttt{fake\_mask}$,
+$p_{\text{vith}}(\texttt{realperson})>0.30$, and
+$p_{\text{rotated}}(\texttt{fake\_mask})>0.80$
+&
+Change to \texttt{realperson}. \\
+
+3 &
+$\hat{y}^{(0)}=\texttt{fake\_printed}$,
+$p_{\text{convnext}}(\texttt{fake\_screen})>0.40$, and
+$p_{\text{vith}}(\texttt{fake\_printed})<0.30$
+&
+Change to \texttt{fake\_screen}. \\
+
+4 &
+$\hat{y}^{(0)}=\texttt{realperson}$,
+$p_{\text{vith}}(\texttt{realperson})>0.50$,
+$p_{\text{convnext}}(\texttt{fake\_printed})>0.20$, and
+$p_{\text{rotated}}(\texttt{realperson})<0.60$
+&
+Change to \texttt{fake\_printed}. \\
+\bottomrule
+\end{tabular}
+\label{tab:meta_layer_rules}
+\end{center}
+\end{table}
+
+Rules are applied sequentially. If none matches, the final prediction remains the original \vith{} prediction. The rules are transparent and reproducible, but they are manually specified rather than learned end-to-end.
+
+\FloatBarrier
+\section{Experimental Setup}
+
+\subsection{Validation Strategy}
+
+The cleaned 1,321-image dataset is split with a stratified 20\% validation fraction, producing 1,056 training images and 265 validation images. The split is made before offline augmentation so that validation samples remain original images and augmented copies cannot leak into validation.
+
+\subsection{Class-Aware Offline Augmentation}
+
+Only the training split is augmented. The original 1,056 training images are retained, and 997 additional augmented images are generated for selected classes, producing 2,053 training samples. Augmentations include horizontal flip, small rotation, scale changes, brightness and contrast adjustment, mild noise, and blur. Validation remains fixed at 265 original images.
+
+\subsection{Training Configuration}
+
+\begin{table}[!t]
+\caption{Main Experimental Configuration}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular}{p{0.35\linewidth} p{0.55\linewidth}}
+\toprule
+\textbf{Component} & \textbf{Configuration} \\
+\midrule
+Input views & Full image and face crop \\
+Face detection & YOLO-based detector with center-crop fallback \\
+Deep backbones & \vith{} LoRA, \cnx{} RGB+FFT, \fsfm{} LoRA \\
+LoRA & $r=8$, $\alpha=16$, dropout 0.05 \\
+Machine-learning branch & Rotated-ML handcrafted features and embeddings \\
+Tabular models & LightGBM and CatBoost \\
+Inference & 3-view TTA \\
+Main metric & Validation macro-F1 \\
+Final output & Six-class CSV submission \\
+\bottomrule
+\end{tabular}
+\label{tab:training_config}
+\end{center}
+\end{table}
+
+\begin{table}[!t]
+\caption{Deep Model Training Details}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.36\linewidth}
+>{\raggedright\arraybackslash}p{0.54\linewidth}@{}
+}
+\toprule
+\textbf{Item} & \textbf{Configuration} \\
+\midrule
+Split & Stratified split with 20\% validation \\
+Seed & 42 \\
+Optimizer & AdamW, weight decay $1\times10^{-4}$ \\
+Learning rate & Backbone $5\times10^{-6}$; head $1\times10^{-4}$ \\
+Scheduler & Cosine scheduler, warmup ratio 0.05 \\
+Epochs & \vith{} 35, \cnx{} 35, \fsfm{} 45 \\
+Batch size & \vith{} 16, \cnx{} 16, \fsfm{} 32 \\
+Loss & Weighted cross-entropy with label smoothing 0.1 plus auxiliary binary BCE \\
+Auxiliary loss weight & 0.3 \\
+Early stopping & Patience 15 on validation macro-F1 \\
+Hardware & NVIDIA L4, 24 GB VRAM \\
+Mixed precision & CUDA autocast with bfloat16 \\
+\bottomrule
+\end{tabular}
+\label{tab:training_details}
+\end{center}
+\end{table}
+
+\subsection{Evaluation Metric}
+
+The main validation metric is macro-F1:
+\begin{equation}
+\text{Macro-F1} = \frac{1}{K}\sum_{i=1}^{K} F1_i,
+\end{equation}
+where $K=6$. Macro-F1 is used because each attack class should contribute equally to model selection.
+
+\FloatBarrier
+\section{Results and Discussion}
+
+\subsection{Individual Model Performance}
+
+\tabref{tab:individual_performance} reports validation macro-F1 for the three deep models. \vith{} is strongest with 0.979 macro-F1, followed by \cnx{} with 0.973 and \fsfm{} with 0.864.
+
+\begin{table}[!htbp]
+\caption{Individual Validation Performance}
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+\textbf{Model} & \textbf{Validation Macro-F1} \\
+\midrule
+\vith & 0.979 \\
+\cnx & 0.973 \\
+\fsfm & 0.864 \\
+\bottomrule
+\end{tabular}
+\label{tab:individual_performance}
+\end{center}
+\end{table}
+
+The two DINOv3 models dominate the validation split. The transformer branch benefits from broad global context, while the ConvNeXt branch remains competitive with local spatial bias and RGB+FFT input. FSFM is weaker as an individual classifier but remains useful as an ensemble member because its face-security pretraining can produce different errors.
+
+\subsection{Dual-View and TTA Ablation}
+
+\tabref{tab:strict_ablation} summarizes the best full-only, crop-only, and dual-view macro-F1 for each deep model. Dual-view input is consistently the strongest or near-strongest configuration. The gain is most visible for \fsfm, where crop information is more important but full-image context still improves robustness.
+
+\begin{table}[!htbp]
+\caption{Strict Ablation Study by Macro-F1}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.10}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Model} & \textbf{Best Full} & \textbf{Best Crop} & \textbf{Best Dual} \\
+\midrule
+\cnx & 0.970 & 0.952 & 0.973 \\
+\vith & 0.967 & 0.973 & 0.979 \\
+\fsfm & 0.776 & 0.841 & 0.864 \\
+\bottomrule
+\end{tabular}
+\label{tab:strict_ablation}
+\end{center}
+\end{table}
+
+\subsection{Rotated-ML Performance}
+
+Rotated-ML obtains an out-of-fold macro-F1 of 0.87519. This does not exceed the best deep model, but it is strong enough to serve as an independent artifact signal. Its main role is not to replace the neural models, but to detect cases where metadata, texture, frequency, or frozen embedding features provide evidence that is complementary to RGB deep features.
+
+\subsection{Ensemble and Meta-Fusion}
+
+The baseline ensemble averages the probabilities from the three deep models. The final submitted system uses the conservative algorithmic meta-layer described in \tabref{tab:meta_layer_rules}. Validation macro-F1 is computed for individual deep models and out-of-fold Rotated-ML, but the exact validation macro-F1 of the rule-based meta-layer is not reported separately. Therefore, the final submission is selected using individual validation performance, Rotated-ML out-of-fold performance, prediction-distribution sanity checks, and public/private leaderboard feedback.
+
+\subsection{Leaderboard Performance}
+
+The final submission is \texttt{submission\_algorithmic\_meta.csv}. It obtains 0.95715 public score and 0.97538 private score on the competition leaderboard, as shown in \tabref{tab:leaderboard_score}. Because hidden test labels are unavailable, these scores are treated as competition-level evidence rather than proof of broad cross-dataset generalization.
+
+\begin{table}[!htbp]
+\caption{Final Leaderboard Performance}
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+\textbf{Evaluation} & \textbf{Score} \\
+\midrule
+Public score & 0.95715 \\
+Private score & 0.97538 \\
+\bottomrule
+\end{tabular}
+\label{tab:leaderboard_score}
+\end{center}
+\end{table}
+
+\subsection{Final Prediction Distribution}
+
+\tabref{tab:prediction_distribution} shows the final submission distribution. The distribution does not collapse to a single class; \texttt{realperson} is the most frequent class with 101 predictions out of 404.
+
+\begin{table}[!htbp]
+\caption{Prediction Distribution for the Final Submission}
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+\textbf{Class} & \textbf{Predictions} \\
+\midrule
+\texttt{fake\_mannequin} & 50 \\
+\texttt{fake\_mask} & 70 \\
+\texttt{fake\_printed} & 62 \\
+\texttt{fake\_screen} & 73 \\
+\texttt{fake\_unknown} & 48 \\
+\texttt{realperson} & 101 \\
+\midrule
+\textbf{Total} & \textbf{404} \\
+\bottomrule
+\end{tabular}
+\label{tab:prediction_distribution}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Analysis}
+
+The appendix includes interpretability and artifact visualizations. Attention rollout, Token-Grad-CAM, and Grad-CAM examples compare how \vith, \fsfm, and \cnx{} attend to a \texttt{fake\_screen} sample. Additional handcrafted visualizations show grayscale, HSV, LBP, FFT, DCT, GLCM, high-frequency regions, and Gabor responses. Confusion matrices document class-level validation behavior for individual models and the ensemble.
+
+\section{Limitations}
+
+This study has several limitations. First, deep-model evaluation uses a single stratified validation split, so results may vary with a different split. Second, hidden test labels are unavailable, preventing per-class test-set error analysis. Third, the meta-layer is manually defined and not optimized end-to-end. Fourth, the complete system is computationally heavy because it uses multiple large backbones, dual-view inputs, TTA, and a tabular artifact branch. Fifth, \texttt{fake\_unknown} remains difficult because it mixes heterogeneous attack types. Finally, face-crop margin and center-crop fallback parameters are heuristic and may need tuning for other datasets.
+
+\section{Conclusion}
+
+This paper presented a hybrid framework for six-class face anti-spoofing that combines dual-view deep learning and artifact-aware machine learning. DINOv3 embedding-based deduplication and manual visual review reduce the training set from 1,652 to 1,321 images. The best individual model, \vith, reaches 0.979 validation macro-F1; \cnx{} reaches 0.973; \fsfm{} reaches 0.864; and Rotated-ML reaches 0.87519 out-of-fold macro-F1. The final conservative meta-layer submission achieves 0.95715 public score and 0.97538 private score. Future work should evaluate k-fold validation, learnable fusion, per-class meta-layer calibration, stronger handling of unknown attacks, and lighter deployment-oriented variants.
+
+\begin{thebibliography}{00}
+
+\bibitem{vit}
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, J. Uszkoreit, and N. Houlsby, ``An image is worth 16x16 words: Transformers for image recognition at scale,'' in \textit{International Conference on Learning Representations}, 2021.
+
+\bibitem{convnext}
+Z. Liu, H. Mao, C.-Y. Wu, C. Feichtenhofer, T. Darrell, and S. Xie, ``A ConvNet for the 2020s,'' in \textit{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition}, 2022, pp. 11976--11986.
+
+\bibitem{dinov3}
+O. Simeoni, H. V. Vo, M. Seitzer, F. Baldassarre, M. Oquab, C. Jose, V. Khalidov, M. Szafraniec, S. Yi, M. Ramamonjisoa, F. Massa, D. Haziza, L. Wehrstedt, J. Wang, T. Darcet, T. Moutakanni, L. Sentana, C. Roberts, A. Vedaldi, J. Tolan, J. Brandt, C. Couprie, J. Mairal, H. Jegou, P. Labatut, and P. Bojanowski, ``DINOv3,'' \textit{arXiv preprint arXiv:2508.10104}, 2025.
+
+\bibitem{fsfm}
+G. Wang, F. Lin, T. Wu, Z. Liu, Z. Ba, and K. Ren, ``FSFM: A generalizable face security foundation model via self-supervised facial representation learning,'' in \textit{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition}, 2025, pp. 24364--24376.
+
+\bibitem{lora}
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen, ``LoRA: Low-rank adaptation of large language models,'' in \textit{International Conference on Learning Representations}, 2022.
+
+\bibitem{lightgbm}
+G. Ke, Q. Meng, T. Finley, T. Wang, W. Chen, W. Ma, Q. Ye, and T.-Y. Liu, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{Advances in Neural Information Processing Systems}, 2017, pp. 3146--3154.
+
+\bibitem{catboost}
+L. Prokhorenkova, G. Gusev, A. Vorobev, A. V. Dorogush, and A. Gulin, ``CatBoost: Unbiased boosting with categorical features,'' in \textit{Advances in Neural Information Processing Systems}, 2018, pp. 6638--6648.
+
+\bibitem{lbp}
+T. Ojala, M. Pietikainen, and T. Maenpaa, ``Multiresolution gray-scale and rotation invariant texture classification with local binary patterns,'' \textit{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol. 24, no. 7, pp. 971--987, 2002.
+
+\bibitem{glcm}
+R. M. Haralick, K. Shanmugam, and I. Dinstein, ``Textural features for image classification,'' \textit{IEEE Transactions on Systems, Man, and Cybernetics}, vol. SMC-3, no. 6, pp. 610--621, 1973.
+
+\bibitem{dct}
+N. Ahmed, T. Natarajan, and K. R. Rao, ``Discrete cosine transform,'' \textit{IEEE Transactions on Computers}, vol. C-23, no. 1, pp. 90--93, 1974.
+
+\bibitem{yu2023fas_survey}
+Z. Yu, Y. Qin, X. Li, C. Zhao, Z. Lei, and G. Zhao, ``Deep Learning for Face Anti-Spoofing: A Survey,'' \textit{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol. 45, no. 5, pp. 5609--5631, 2023.
+
+\bibitem{boulkenafet2016color}
+Z. Boulkenafet, J. Komulainen, and A. Hadid, ``Face spoofing detection using colour texture analysis,'' \textit{IEEE Transactions on Information Forensics and Security}, vol. 11, no. 8, pp. 1818--1830, 2016.
+
+\bibitem{cooley1965fft}
+J. W. Cooley and J. W. Tukey, ``An algorithm for the machine calculation of complex Fourier series,'' \textit{Mathematics of Computation}, vol. 19, no. 90, pp. 297--301, 1965.
+
+\bibitem{gabor_texture}
+B. S. Manjunath and W. Y. Ma, ``Texture features for browsing and retrieval of image data,'' \textit{IEEE Transactions on Pattern Analysis and Machine Intelligence}, vol. 18, no. 8, pp. 837--842, 1996.
+
+\bibitem{dietterich2000ensemble}
+T. G. Dietterich, ``Ensemble methods in machine learning,'' in \textit{Multiple Classifier Systems}, Lecture Notes in Computer Science, vol. 1857, Springer, 2000, pp. 1--15.
+
+\bibitem{liu2019zero_shot}
+Y. Liu, J. Stehouwer, A. Jourabloo, and X. Liu, ``Deep tree learning for zero-shot face anti-spoofing,'' in \textit{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition}, 2019, pp. 4680--4689.
+
+\bibitem{yolo}
+J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, ``You only look once: Unified, real-time object detection,'' in \textit{Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition}, 2016, pp. 779--788.
+
+\end{thebibliography}
+
+\clearpage
+\onecolumn
+\appendices
+
+\section{Interpretability and Artifact Visualizations}
+\label{app:visual_analysis}
+
+This appendix provides the qualitative evidence used to inspect model behavior and artifact features. The visualizations are not used as the primary metric; they support interpretation of attention regions, handcrafted features, ablation behavior, and validation confusion patterns.
+
+\subsection{Model Interpretability}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{vith_screen_grad.png}
+\caption{Attention rollout for \vith{} on a \texttt{fake\_screen} sample.}
+\label{fig:vith_screen_grad}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{fsfm_screen_grad.png}
+\caption{Token-Grad-CAM for \fsfm{} on a \texttt{fake\_screen} sample.}
+\label{fig:fsfm_screen_grad}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{cnx_screen_grad.png}
+\caption{Grad-CAM for \cnx{} on a \texttt{fake\_screen} sample.}
+\label{fig:cnx_screen_grad}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{vith_real_grad.png}
+\caption{Attention rollout for \vith{} on a \texttt{realperson} sample.}
+\label{fig:vith_real_grad}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{handcrafted_feature_visualization.png}
+\caption{Handcrafted feature visualization for the artifact-aware branch, including grayscale, HSV, LBP, FFT, DCT, GLCM, high-frequency regions, and Gabor responses.}
+\label{fig:appendix_handcrafted_features}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{ablation.png}
+\caption{Strict ablation study comparing full-only, crop-only, and dual-view configurations with and without TTA.}
+\label{fig:appendix_ablation}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{dinov3_cnx_cm.png}
+\caption{Validation confusion matrix for \cnx.}
+\label{fig:appendix_cm_cnx}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fsfm_cm.png}
+\caption{Validation confusion matrix for \fsfm.}
+\label{fig:appendix_cm_fsfm}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{dinov3_vith_cm.png}
+\caption{Validation confusion matrix for \vith.}
+\label{fig:appendix_cm_vith}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{final_ensemble_cm.png}
+\caption{Validation confusion matrix for the final ensemble.}
+\label{fig:appendix_cm_ensemble}
+\end{figure}
+
+\section{Runtime and Environment}
+
+\begin{table}[H]
+\caption{Runtime Configuration}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.28\linewidth}
+>{\raggedright\arraybackslash}p{0.55\linewidth}@{}
+}
+\toprule
+\textbf{Component} & \textbf{Configuration} \\
+\midrule
+Runtime & Google Colab/Drive-based runtime \\
+GPU & NVIDIA L4 \\
+VRAM & 24 GB \\
+Device & CUDA \\
+Mixed precision & CUDA autocast with \texttt{bfloat16} \\
+Seed & 42 \\
+\bottomrule
+\end{tabular}
+\label{tab:appendix_runtime_config}
+\end{center}
+\end{table}
+
+\begin{table}[H]
+\caption{Main Library Versions}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.35\linewidth}
+>{\centering\arraybackslash}p{0.30\linewidth}@{}
+}
+\toprule
+\textbf{Library} & \textbf{Version} \\
+\midrule
+\texttt{numpy} & 2.4.4 \\
+\texttt{torch} & 2.11.0 \\
+\texttt{torchvision} & 0.26.0 \\
+\texttt{timm} & 1.0.20 \\
+\texttt{transformers} & 4.56.0 \\
+\texttt{ultralytics} & 8.4.33 \\
+\texttt{scikit-learn} & 1.8.0 \\
+\texttt{torchmetrics} & 1.9.0 \\
+\texttt{pi-heif} & 1.3.0 \\
+\bottomrule
+\end{tabular}
+\label{tab:appendix_library_versions}
+\end{center}
+\end{table}
+
+\section{Model Training Details}
+
+\begin{table}[!t]
+\caption{Deep Model Configuration}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{
+@{}>{\raggedright\arraybackslash}p{0.28\linewidth}
+>{\centering\arraybackslash}p{0.16\linewidth}
+>{\centering\arraybackslash}p{0.12\linewidth}
+>{\centering\arraybackslash}p{0.12\linewidth}
+>{\raggedright\arraybackslash}p{0.22\linewidth}@{}
+}
+\toprule
+\textbf{Model} & \textbf{Resolution} & \textbf{Batch} & \textbf{Epoch} & \textbf{Adaptation} \\
+\midrule
+\vith & 448$\times$448 & 16 & 35 & LoRA on attention \\
+\cnx & 384$\times$384 & 16 & 35 & Fine-tuning without LoRA \\
+\fsfm & 224$\times$224 & 32 & 45 & LoRA on attention \\
+\bottomrule
+\end{tabular}
+\label{tab:appendix_model_training_config}
+\end{center}
+\end{table}
+
+All deep models use AdamW with weight decay $1\times10^{-4}$. The backbone learning rate is $5\times10^{-6}$ and the classification-head learning rate is $1\times10^{-4}$. A cosine scheduler with warmup ratio 0.05 is used. Early stopping monitors validation macro-F1 with patience 15. The loss combines weighted six-class cross-entropy with label smoothing 0.1 and auxiliary binary real/spoof BCE with weight 0.3.
+
+\end{document}
